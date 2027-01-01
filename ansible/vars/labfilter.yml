@@ -48,8 +48,10 @@ labfilter_bridge_interfaces:
   - eth0
   - eth1
 
-# These source networks are management paths, not destinations to evaluate
-# against the country-based deny sets. Keep them ahead of every block rule.
+# Match both endpoints so local clients still face public destination policy.
+labfilter_bridge_local_ipv4: "{{ lookup('env', 'LABFILTER_BRIDGE_LOCAL_IPV4') }}"
+
+# Management sources bypass destination blocks after DNS and port checks.
 labfilter_bridge_always_allowed_ipv4:
   - 192.168.86.0/24
   - 100.64.0.0/10
