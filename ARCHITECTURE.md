@@ -17,9 +17,10 @@ untrusted side ── eth0 ── br0 ── eth1 ── other side
 
 The bridge has no management address, route, gateway, or DHCP profile.
 
-The bridge policy always accepts source traffic from the local management
-network `192.168.86.0/24` and Tailscale's standard IPv4 (`100.64.0.0/10`) and
-IPv6 (`fd7a:115c:a1e0::/48`) ranges before evaluating destination deny sets.
+After the DNS and BitTorrent checks, management and Tailscale sources
+bypass destination deny sets. The same exception applies to IPv4 packets
+whose source and destination both belong to the configured wired LAN.
+Requiring both addresses keeps public egress subject to the VPN policy.
 The torrent host at `192.168.2.9` is deliberately narrower: ICMP, the
 WireGuard UDP/51820 outer flow, and local/Tailscale destinations are allowed,
 while direct public IPv4 egress is dropped. This keeps torrent traffic inside

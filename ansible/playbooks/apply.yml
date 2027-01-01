@@ -9,6 +9,7 @@
     - ../vars/labfilter.yml
   pre_tasks:
     - name: Require explicit confirmation before applying any change
+      tags: [bridge_policy]
       ansible.builtin.assert:
         that:
           - labfilter_apply_confirmed | bool
@@ -20,12 +21,14 @@
           labfilter_allow_network_changes=true after reviewing the change.
 
     - name: Require the discovered Debian platform
+      tags: [bridge_policy]
       ansible.builtin.assert:
         that:
           - ansible_os_family == 'Debian'
         fail_msg: This desired state is for the discovered Debian-based Labfilter.
 
     - name: Require externalized management and Wi-Fi inputs
+      tags: [bridge_policy]
       ansible.builtin.assert:
         that:
           - "labfilter_management_address | length > 0"
@@ -44,7 +47,16 @@
           must be set in the ignored .env.
       no_log: true
 
+    - name: Check that the LAN exception matches only the wired management subnet
+      # Require a canonical /24 before rendering the address into nftables.
+      tags: [bridge_policy]
+      ansible.builtin.assert:
+        that:
+          - labfilter_bridge_local_ipv4 == (labfilter_management_address.rsplit('.', 1)[0] + '.0/24')
+        fail_msg: Set LABFILTER_BRIDGE_LOCAL_IPV4 to the wired LAN /24 in the ignored .env.
+
     - name: Confirm local management access before protected changes
+      tags: [bridge_policy]
       ansible.builtin.command:
         argv:
           - ip
@@ -74,6 +86,7 @@
         replace: '\g<1>{{ labfilter_device_hostname }}\g<2>'
 
     - name: Resolve the fixed bridge deny hostnames on the controller
+      tags: [bridge_policy]
       # nftables sets store addresses, not DNS names. One validated snapshot
       # ensures both address families are rendered consistently for this apply.
       ansible.builtin.command:
@@ -86,11 +99,13 @@
       no_log: true
 
     - name: Use resolved addresses for the bridge deny sets
+      tags: [bridge_policy]
       ansible.builtin.set_fact:
         labfilter_block_ipv4: "{{ (labfilter_block_dns.stdout | from_json).ipv4 }}"
         labfilter_block_ipv6: "{{ (labfilter_block_dns.stdout | from_json).ipv6 }}"
 
     - name: Require a non-empty bridge deny snapshot
+      tags: [bridge_policy]
       ansible.builtin.assert:
         that:
           - (labfilter_block_ipv4 | length) + (labfilter_block_ipv6 | length) > 0
@@ -238,16 +253,19 @@
         force: false
 
     - name: Restore the validated bridge policy before other changes
-      # The inline path is restored first. This table allows all bridge traffic
-      # except the explicit deny set.
+      # The scoped tag reuses the normal guards and reload on provisioned hosts.
+      tags: [bridge_policy]
+      # Validate the candidate before replacing the persistent configuration.
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../templates/nftables.conf.j2"
         dest: /etc/nftables.conf
+        validate: /usr/sbin/nft -c -f %s
         owner: root
         group: root
         mode: '0644'
 
     - name: Validate the early bridge policy
+      tags: [bridge_policy]
       ansible.builtin.command:
         argv:
           - nft
@@ -258,6 +276,7 @@
       when: not ansible_check_mode
 
     - name: Remove the old managed bridge table before early reload
+      tags: [bridge_policy]
       ansible.builtin.command:
         argv:
           - nft
@@ -270,6 +289,7 @@
       when: not ansible_check_mode
 
     - name: Reload the validated bridge policy before other changes
+      tags: [bridge_policy]
       ansible.builtin.systemd_service:
         name: nftables
         state: restarted
@@ -478,6 +498,7 @@
 
   post_tasks:
     - name: Confirm local management access remains present
+      tags: [bridge_policy]
       ansible.builtin.command:
         argv:
           - ip
@@ -501,6 +522,7 @@
       when: not ansible_check_mode
 
     - name: Verify the transparent bridge exists after application
+      tags: [bridge_policy]
       ansible.builtin.command:
         argv:
           - ip
@@ -511,6 +533,7 @@
       when: not ansible_check_mode
 
     - name: Verify both physical ports are bridge members
+      tags: [bridge_policy]
       # A bridge device alone is insufficient; both requested interfaces must
       # show br0 as their master before traffic can cross the filter hook.
       ansible.builtin.shell: >-
@@ -524,6 +547,7 @@
       when: not ansible_check_mode
 
     - name: Verify nftables loaded the bridge forwarding policy
+      tags: [bridge_policy]
       ansible.builtin.command:
         argv:
           - nft
@@ -536,6 +560,7 @@
       failed_when: >-
         labfilter_loaded_bridge_policy.rc != 0 or
         'chain forward' not in labfilter_loaded_bridge_policy.stdout or
+        'Allow intra-LAN IPv4 traffic' not in labfilter_loaded_bridge_policy.stdout or
         labfilter_block_rule_name not in labfilter_loaded_bridge_policy.stdout or
         'geo_blocked_ipv4' not in labfilter_loaded_bridge_policy.stdout or
         'geo_blocked_ipv6' not in labfilter_loaded_bridge_policy.stdout or

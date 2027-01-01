@@ -4,6 +4,8 @@ This repository is the Ansible source of truth for a Debian-based Raspberry Pi
 4 Labfilter. Connection details, Wi-Fi credentials, and private network data
 stay in the ignored `.env`; secrets there must be base64 encoded.
 
+See [REQUIREMENTS.md](REQUIREMENTS.md) for policy scope and verification.
+
 ## Current topology
 
 - Independent DHCP management Ethernet and Wi-Fi paths provide SSH access.
@@ -28,8 +30,9 @@ stay in the ignored `.env`; secrets there must be base64 encoded.
   with a burst of 20, while blocked traffic retains its separate log policy.
 - WireGuard client ICMP and UDP/51820 exception traffic is accepted without
   generating allowed-traffic log events.
-- The bridge always accepts sources from `192.168.86.0/24` and the standard
-  Tailscale IPv4/IPv6 ranges before destination deny sets.
+- Management and Tailscale sources bypass destination deny sets. The LAN
+  exception applies only when both endpoints belong to the configured wired
+  subnet. DNS and BitTorrent port restrictions take precedence over both.
 - Fixed and learned GeoIP deny policy logs dropped packets with
   `LABFILTER_BLOCKED`. The WireGuard client's direct public egress kill-switch
   uses the same blocked-event path, while other bridge traffic is accepted and
@@ -48,6 +51,9 @@ Ansible wrapper. It cannot identify arbitrary-port, encrypted, or
 VPN-encapsulated torrent traffic.
 
 ## Setup and discovery
+
+Set `LABFILTER_BRIDGE_LOCAL_IPV4` in the ignored `.env` to the network address
+of the wired management LAN with a /24 prefix.
 
 Copy `.env.example` to `.env`, fill local values, and never commit `.env`.
 The wrapper loads `.env` and the SSH key, but it does not install Ansible.
@@ -74,6 +80,9 @@ Network and filtering changes require all three safeguards:
   -e labfilter_allow_local_access=true \
   -e labfilter_allow_network_changes=true
 ```
+
+On an existing installation, append `--tags bridge_policy` to the guarded
+command above to reload only the bridge policy and run its access checks.
 
 The playbook preserves the management path, validates nftables before reload,
 and verifies the active bridge policy afterward. It manages rsyslog only as the
